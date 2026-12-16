@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-16T15:33:11+08:00",
+  "updatedAt": "2026-12-17T06:49:30+08:00",
   "models": [
     {
       "id": "gemini-3.8-flash",
@@ -13,7 +13,7 @@
       "checkedAt": "2026-11-02T03:56:50+08:00",
       "note": "标准文本 token 价格；缓存、Batch、其他模态及优惠期限以官方页面为准。",
       "firstSeenAt": "2026-09-30T21:46:08+08:00",
-      "missingChecks": 0
+      "missingChecks": 1
     },
     {
       "id": "gemini-3.5-flash-lite",
@@ -27,7 +27,7 @@
       "outputContextTokens": 65536,
       "firstSeenAt": "2026-09-30T21:46:08+08:00",
       "checkedAt": "2026-11-02T03:56:50+08:00",
-      "missingChecks": 0
+      "missingChecks": 1
     },
     {
       "id": "gemini-3.1-pro-preview",
@@ -40,6 +40,62 @@
       "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing?hl=en",
       "checkedAt": "2026-11-02T03:56:50+08:00",
       "note": "短上下文标准文本价格；超过 20 万 token 的请求、缓存及 Batch 另计。",
+      "firstSeenAt": "2026-09-30T21:46:08+08:00",
+      "missingChecks": 1
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "provider": "OpenAI",
+      "sourceUrl": "https://developers.openai.com/api/docs/models",
+      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
+      "inputPricePerMillionUsd": 8,
+      "outputPricePerMillionUsd": 40,
+      "inputContextTokens": 1050000,
+      "outputContextTokens": 128000,
+      "firstSeenAt": "2026-12-12T15:55:59+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "missingChecks": 0
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "provider": "OpenAI",
+      "sourceUrl": "https://developers.openai.com/api/docs/models",
+      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
+      "inputPricePerMillionUsd": 2,
+      "outputPricePerMillionUsd": 10,
+      "inputContextTokens": 1050000,
+      "outputContextTokens": 128000,
+      "firstSeenAt": "2026-11-18T07:13:40+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "missingChecks": 0
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "provider": "OpenAI",
+      "sourceUrl": "https://developers.openai.com/api/docs/models",
+      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
+      "inputPricePerMillionUsd": 1,
+      "outputPricePerMillionUsd": 5,
+      "inputContextTokens": 1050000,
+      "outputContextTokens": 128000,
+      "firstSeenAt": "2026-10-27T04:48:03+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "missingChecks": 0
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "provider": "OpenAI",
+      "inputContextTokens": 1050000,
+      "outputContextTokens": 128000,
+      "inputPricePerMillionUsd": 0.1,
+      "outputPricePerMillionUsd": 0.5,
+      "sourceUrl": "https://developers.openai.com/api/docs/models",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
       "firstSeenAt": "2026-09-30T21:46:08+08:00",
       "missingChecks": 0
     },
@@ -54,7 +110,7 @@
       "inputContextTokens": 1000000,
       "outputContextTokens": 128000,
       "firstSeenAt": "2026-11-10T07:53:29+08:00",
-      "checkedAt": "2026-11-11T05:32:50+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
       "missingChecks": 0
     },
     {
@@ -66,7 +122,7 @@
       "inputPricePerMillionUsd": 4,
       "outputPricePerMillionUsd": 20,
       "sourceUrl": "https://platform.claude.com/docs/en/models/overview",
-      "checkedAt": "2026-11-11T05:32:50+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
       "note": "标准文本 token 定价；Prompt Cache 读写另计。",
       "firstSeenAt": "2026-09-30T21:46:08+08:00",
       "missingChecks": 0
@@ -80,65 +136,65 @@
       "inputPricePerMillionUsd": 2,
       "outputPricePerMillionUsd": 10,
       "sourceUrl": "https://platform.claude.com/docs/en/models/overview",
-      "checkedAt": "2026-11-11T05:32:50+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
       "note": "标准文本 token 定价；Prompt Cache 读写另计。",
       "firstSeenAt": "2026-09-30T21:46:08+08:00",
       "missingChecks": 0
     },
     {
-      "id": "gpt-6.3-astra",
-      "name": "GPT-6.3 Astra",
-      "provider": "OpenAI",
-      "sourceUrl": "https://developers.openai.com/api/docs/models",
-      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
-      "inputPricePerMillionUsd": 8,
-      "outputPricePerMillionUsd": 40,
-      "inputContextTokens": 1050000,
-      "outputContextTokens": 128000,
-      "firstSeenAt": "2026-12-12T15:55:59+08:00",
-      "checkedAt": "2026-12-16T15:33:11+08:00",
-      "missingChecks": 0
-    },
-    {
-      "id": "gpt-6.2-sol",
-      "name": "GPT-6.2 Sol",
-      "provider": "OpenAI",
-      "sourceUrl": "https://developers.openai.com/api/docs/models",
-      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
-      "inputPricePerMillionUsd": 2,
-      "outputPricePerMillionUsd": 10,
-      "inputContextTokens": 1050000,
-      "outputContextTokens": 128000,
-      "firstSeenAt": "2026-11-18T07:13:40+08:00",
-      "checkedAt": "2026-12-16T15:33:11+08:00",
-      "missingChecks": 0
-    },
-    {
-      "id": "gpt-6.1-terra",
-      "name": "GPT-6.1 Terra",
-      "provider": "OpenAI",
-      "sourceUrl": "https://developers.openai.com/api/docs/models",
-      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
-      "inputPricePerMillionUsd": 1,
-      "outputPricePerMillionUsd": 5,
-      "inputContextTokens": 1050000,
-      "outputContextTokens": 128000,
-      "firstSeenAt": "2026-10-27T04:48:03+08:00",
-      "checkedAt": "2026-12-16T15:33:11+08:00",
-      "missingChecks": 0
-    },
-    {
-      "id": "gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "provider": "OpenAI",
-      "inputContextTokens": 1050000,
-      "outputContextTokens": 128000,
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "provider": "Anthropic",
+      "sourceUrl": "https://platform.claude.com/docs/en/models/overview",
+      "note": "官方标准文本 token 起价，长上下文和缓存另计。",
       "inputPricePerMillionUsd": 0.1,
       "outputPricePerMillionUsd": 0.5,
-      "sourceUrl": "https://developers.openai.com/api/docs/models",
-      "checkedAt": "2026-12-16T15:33:11+08:00",
-      "note": "标准文本 token 定价；缓存、Fast 模式及工具调用另计。",
-      "firstSeenAt": "2026-09-30T21:46:08+08:00",
+      "inputContextTokens": 1000000,
+      "outputContextTokens": 128000,
+      "firstSeenAt": "2026-12-17T06:49:30+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "missingChecks": 0
+    },
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "provider": "Gemini",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "note": "标准文本 token 价格；缓存、Batch、其他模态及优惠期限以官方页面为准。",
+      "inputPricePerMillionUsd": 4,
+      "outputPricePerMillionUsd": 20,
+      "inputContextTokens": 1048576,
+      "outputContextTokens": 65536,
+      "firstSeenAt": "2026-12-17T06:49:30+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "missingChecks": 0
+    },
+    {
+      "id": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "provider": "Gemini",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "note": "标准文本 token 价格；缓存、Batch、其他模态及优惠期限以官方页面为准。",
+      "inputPricePerMillionUsd": 3,
+      "outputPricePerMillionUsd": 15,
+      "inputContextTokens": 1048576,
+      "outputContextTokens": 65536,
+      "firstSeenAt": "2026-12-17T06:49:30+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "missingChecks": 0
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "provider": "Gemini",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "note": "标准文本 token 价格；缓存、Batch、其他模态及优惠期限以官方页面为准。",
+      "inputPricePerMillionUsd": 1.5,
+      "outputPricePerMillionUsd": 7.5,
+      "inputContextTokens": 1048576,
+      "outputContextTokens": 65536,
+      "firstSeenAt": "2026-12-17T06:49:30+08:00",
+      "checkedAt": "2026-12-17T06:49:30+08:00",
       "missingChecks": 0
     }
   ],
@@ -364,37 +420,21 @@
       "archiveReason": "被同系列新版取代"
     }
   ],
-  "pendingModels": [
-    {
-      "id": "claude-haiku-5-5",
-      "name": "Claude Haiku 5.5",
-      "provider": "Anthropic",
-      "reason": "Incomplete official price or token limits for claude-haiku-5-5"
-    }
-  ],
-  "lastRunAt": "2026-12-16T15:33:11+08:00",
+  "pendingModels": [],
+  "lastRunAt": "2026-12-17T06:49:30+08:00",
   "providerStatus": {
     "OpenAI": {
-      "checkedAt": "2026-12-16T15:33:11+08:00",
-      "lastAttemptAt": "2026-12-16T15:33:11+08:00"
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "lastAttemptAt": "2026-12-17T06:49:30+08:00"
     },
     "Anthropic": {
-      "checkedAt": "2026-10-07T04:38:06+08:00",
-      "lastAttemptAt": "2026-12-16T15:33:11+08:00"
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "lastAttemptAt": "2026-12-17T06:49:30+08:00"
     },
     "Gemini": {
-      "checkedAt": "2026-11-02T03:56:50+08:00",
-      "lastAttemptAt": "2026-12-16T15:33:11+08:00"
+      "checkedAt": "2026-12-17T06:49:30+08:00",
+      "lastAttemptAt": "2026-12-17T06:49:30+08:00"
     }
   },
-  "issues": [
-    {
-      "provider": "Anthropic",
-      "message": "Anthropic comparison table not found"
-    },
-    {
-      "provider": "Gemini",
-      "message": "Gemini text model endpoint list is incomplete"
-    }
-  ]
+  "issues": []
 }
