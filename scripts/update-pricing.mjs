@@ -18,8 +18,8 @@ const checkedAt = new Intl.DateTimeFormat('sv-SE', {
 const sources = {
   OpenAI: 'https://developers.openai.com/api/docs/models',
   Anthropic: 'https://platform.claude.com/docs/en/models/overview',
-  geminiModels: 'https://ai.google.dev/gemini-api/docs/models?hl=en',
-  geminiPricing: 'https://ai.google.dev/gemini-api/docs/pricing?hl=en',
+  geminiModels: 'https://aistudio.google.com/docs/models',
+  geminiPricing: 'https://aistudio.google.com/docs/pricing',
   pbcList: 'https://www.pbc.gov.cn/zhengcehuobisi/125207/125217/125925/17105-1.html',
 }
 
@@ -64,9 +64,9 @@ async function main() {
   const rate = JSON.parse(await readFile(rateFile, 'utf8'))
   const fetched = await Promise.allSettled([
     fetchOfficial('OpenAI models', sources.OpenAI),
-    fetchOfficial('Anthropic models', sources.Anthropic),
-    fetchOfficial('Gemini models', sources.geminiModels),
-    fetchOfficial('Gemini pricing', sources.geminiPricing),
+    fetchOfficial('Anthropic models', `${sources.Anthropic}.md`),
+    fetchOfficial('Gemini models', `${sources.geminiModels}.md`),
+    fetchOfficial('Gemini pricing', `${sources.geminiPricing}.md`),
   ])
   const issues = []
   const providerStatus = { ...catalog.providerStatus }
@@ -97,7 +97,7 @@ async function main() {
     const items = discoverGeminiIndex(fetched[2].value)
     const candidates = await Promise.all(items.map(async (item) => {
       try {
-        const detail = await fetchOfficial(item.id, `https://ai.google.dev/gemini-api/docs/models/${item.id}?hl=en`)
+        const detail = await fetchOfficial(item.id, `${sources.geminiModels}/${item.id}.md`)
         const limits = parseGeminiDetail(detail, item.id)
         const price = parseGeminiPrice(fetched[3].value, item.id, now)
         return { id: item.id, record: geminiCandidate(item, price, limits, sources.geminiPricing) }

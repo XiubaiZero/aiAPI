@@ -51,54 +51,88 @@ export function discoverOpenAI(html, sourceUrl) {
   })
 }
 
-export function discoverAnthropic(html, sourceUrl) {
-  const text = plainText(html)
-  const start = text.indexOf('## Compare models') >= 0 ? text.indexOf('## Compare models') : text.indexOf('Compare models')
-  const end = text.indexOf('Using the Models API', start)
-  if (start < 0 || end < start) throw new Error('Anthropic comparison table not found')
-  const table = text.slice(start, end)
-  const heading = table.slice(table.indexOf('Feature'), table.indexOf('Comparative latency'))
-  const names = [...heading.matchAll(/Claude\s+[A-Z][a-z]+\s+[\d.]+/g)].map((match) => match[0])
-  const idRow = table.slice(table.indexOf('Claude API ID'), table.indexOf('Capabilities'))
-  const ids = [...idRow.matchAll(/claude-[a-z0-9-]+/gi)].map((match) => match[0])
-  if (ids.length < 2 || names.length !== ids.length) throw new Error('Anthropic model IDs or names are incomplete')
-  const prices = [...table.matchAll(/\$([\d.]+)\s*\/\s*input\s*MTok\s*\$([\d.]+)\s*\/\s*output\s*MTok/gi)]
-  const contextRow = table.slice(table.indexOf('Context window'), table.indexOf('Max output'))
-  const outputRow = table.slice(table.indexOf('Max output'), table.indexOf('Reliable knowledge cutoff'))
-  const contexts = [...contextRow.matchAll(/([\d,.]+)\s*([kKmM])\s*tokens/gi)]
-  const outputs = [...outputRow.matchAll(/([\d,.]+)\s*([kKmM])\s*tokens/gi)]
+function documentSection(document, heading) {
+  const match = heading.exec(document)
+  return match ? document.slice(match.index + match[0].length).split(/^##\s+/m)[0] : ''
+}
+
+function cellText(cell) {
+  return plainText(cell.replace(/\[([^\]]*)\]\([^)]+\)/g, '$1').replace(/[`*]/g, '')).trim()
+}
+
+function htmlRows(table) {
+  return [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(([, row]) =>
+    [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(([, cell]) => cellText(cell)))
+}
+
+function tokenCount(text) {
+  const match = text?.match(/^([\d,.]+)\s*([kKmM])?\b/)
+  return match ? tokens(match[1], match[2]) : NaN
+}
+
+export function discoverAnthropic(markdown, sourceUrl) {
+  const section = documentSection(markdown, /^##[ \t]+(?:Latest models|Compare models)[ \t]*\r?$/im)
+  const table = section.match(/^\|\s*Feature\s*\|[^\n]*(?:\n\|[^\n]*)*/m)?.[0] ?? ''
+  const rows = new Map(table.split('\n').filter(Boolean).map((line) => {
+    const [label, ...values] = line.trim().slice(1, -1).split('|').map(cellText)
+    return [label, values]
+  }))
+  const names = rows.get('Feature') ?? []
+  const ids = rows.get('Claude API ID') ?? []
+  if (ids.length < 2 || names.length !== ids.length || new Set(ids).size !== ids.length ||
+      ids.some((id) => !/^claude-[a-z0-9-]+$/.test(id)) || names.some((name) => !name)) {
+    throw new Error('Anthropic comparison table or model IDs are incomplete')
+  }
+  const prices = rows.get('Pricing') ?? []
+  const contexts = rows.get('Context window') ?? []
+  const outputs = rows.get('Max output') ?? []
+  // A missing column must not move another model's price or limit into this one.
+  const aligned = [prices, contexts, outputs].every((row) => row.length === ids.length)
   return ids.map((id, index) => {
+    const name = names[index]
+    const price = prices[index] ?? ''
+    const input = price.match(/\$([\d.]+)\s*\/\s*input\s*MTok/i)?.[1]
+    const output = price.match(/\$([\d.]+)\s*\/\s*output\s*MTok/i)?.[1]
+    const note = /\bFrom\s*\$/i.test(price)
+      ? '官方标准文本 token 起价，长上下文和缓存另计。'
+      : '标准文本 token 定价；Prompt Cache 读写另计。'
     try {
-      return { id, record: candidate(id, names[index], 'Anthropic', sourceUrl,
-        '标准文本 token 定价；Prompt Cache 读写另计。', {
-          inputPricePerMillionUsd: Number(prices[index]?.[1]),
-          outputPricePerMillionUsd: Number(prices[index]?.[2]),
-          inputContextTokens: tokens(contexts[index]?.[1] ?? 'NaN', contexts[index]?.[2]),
-          outputContextTokens: tokens(outputs[index]?.[1] ?? 'NaN', outputs[index]?.[2]),
-        }) }
-    } catch (error) { return { id, name: names[index], error: error.message } }
+      if (!aligned) throw new Error('Anthropic pricing or limits table columns are incomplete')
+      return { id, record: candidate(id, name, 'Anthropic', sourceUrl, note, {
+        inputPricePerMillionUsd: Number(input),
+        outputPricePerMillionUsd: Number(output),
+        inputContextTokens: tokenCount(contexts[index]),
+        outputContextTokens: tokenCount(outputs[index]),
+      }) }
+    } catch (error) { return { id, name, error: error.message } }
   })
 }
 
-export function discoverGeminiIndex(html) {
-  const text = plainText(html)
-  const start = text.search(/All Gemini [\d.]+ models/)
-  const olderSection = text.indexOf('Gemini 2.5 Flash Note', start)
-  const previousSection = text.indexOf('Previous models', start)
-  const end = olderSection >= 0 ? olderSection : previousSection >= 0 ? previousSection : text.length
-  if (start < 0 || end <= start) throw new Error('Gemini model endpoint list not found')
-  const section = text.slice(start, end)
-  const items = [...section.matchAll(/(Gemini\s+[\d.]+\s+(?:Flash-Lite|Flash|Pro))\s+(gemini-[\d.]+-(?:flash-lite|flash|pro)(?:-preview)?)/gi)]
-  if (items.length < 2) throw new Error('Gemini text model endpoint list is incomplete')
-  return items.map((match) => ({ id: match[2], name: `${match[1]}${match[2].endsWith('-preview') ? ' Preview' : ''}` }))
+export function discoverGeminiIndex(markdown) {
+  const section = documentSection(markdown, /^##[ \t]+All Gemini [\d.]+ models\b[^\r\n]*/im)
+  const table = section.match(/<table\b[^>]*>[\s\S]*?<\/table>/i)?.[0] ?? ''
+  const items = htmlRows(table)
+    .filter(([name, id]) => /^gemini-[\d.]+-[a-z0-9-]+$/.test(id) &&
+      !/\b(?:deprecated|websocket|audio|image|tts)\b/i.test(name) &&
+      !/-(?:live|audio|image|tts|robotics|computer-use)(?:-|$)/i.test(id))
+    .map(([name, id]) => ({ id, name: id.endsWith('-preview') && !/\bpreview\b/i.test(name) ? `${name} Preview` : name }))
+  const unique = [...new Map(items.map((item) => [item.id, item])).values()]
+  if (unique.length < 2) throw new Error('Gemini text model endpoint list is incomplete')
+  return unique
 }
 
-export function parseGeminiDetail(html, id) {
-  const text = plainText(html)
-  if (!text.includes(`Model code ${id}`)) throw new Error(`Gemini model page does not confirm ${id}`)
-  const limits = text.match(/Input token limit\s*([\d,]+)\s*Output token limit\s*([\d,]+)/i)
-  if (!limits) throw new Error(`Gemini token limits not found for ${id}`)
-  return { inputContextTokens: tokens(limits[1]), outputContextTokens: tokens(limits[2]) }
+export function parseGeminiDetail(markdown, id) {
+  const rows = [...markdown.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)]
+    .map(([table]) => htmlRows(table))
+    .find((table) => table.some(([label, code]) => label === 'Model code' && code === id))
+  if (!rows) throw new Error(`Gemini model page does not confirm ${id}`)
+  const limits = rows.find(([label]) => /^Token limits\b/i.test(label))?.[1] ?? ''
+  const context = limits.match(/(?:Input token limit|Context window(?:\s*\([^)]*\))?)\s+(.+)/i)?.[1]
+  const output = limits.match(/(?:Output token limit|Max output)\s+(.+)/i)?.[1]
+  const inputContextTokens = tokenCount(context)
+  const outputContextTokens = tokenCount(output)
+  if (!(inputContextTokens > 0 && outputContextTokens > 0)) throw new Error(`Gemini token limits not found for ${id}`)
+  return { inputContextTokens, outputContextTokens }
 }
 
 function currentGeminiPrice(row, now) {
@@ -107,21 +141,21 @@ function currentGeminiPrice(row, now) {
   return futureDate && now >= new Date(futureDate[1]) && prices.length > 1 ? prices[1] : prices[0]
 }
 
-export function parseGeminiPrice(html, id, now) {
-  const text = plainText(html)
-  const index = text.indexOf(id)
-  if (index < 0) throw new Error(`Gemini pricing page does not list ${id}`)
-  const slice = text.slice(index, index + 4500)
-  const standard = slice.split('Standard')[1]?.split('Batch')[0]
-  const inputStart = standard?.indexOf('Input price') ?? -1
-  const outputStart = standard?.indexOf('Output price') ?? -1
-  const nextStart = standard?.indexOf('Context caching price') ?? -1
-  if (inputStart < 0 || outputStart <= inputStart || nextStart <= outputStart) {
+export function parseGeminiPrice(markdown, id, now) {
+  const section = markdown.split(/^##[ \t]+/m).slice(1)
+    .find((entry) => entry.split('\n', 1)[0].trimEnd().endsWith(`{#${id}}`))
+  if (!section) throw new Error(`Gemini pricing page does not list ${id}`)
+  const table = section.match(/^Standard[ \t]*(?:\r?\n\s*)?(<table\b[^>]*>[\s\S]*?<\/table>)/m)?.[1] ?? ''
+  const rows = htmlRows(table)
+  const paid = rows[0]?.findIndex((label) => /^Paid Tier\b/i.test(label)) ?? -1
+  const input = rows.find(([label]) => /^Input price\b/i.test(label))?.[paid]
+  const output = rows.find(([label]) => /^Output price\b/i.test(label))?.[paid]
+  if (!(paid > 0 && input && output)) {
     throw new Error(`Gemini Standard pricing rows changed for ${id}`)
   }
   return {
-    inputPricePerMillionUsd: currentGeminiPrice(standard.slice(inputStart, outputStart), now),
-    outputPricePerMillionUsd: currentGeminiPrice(standard.slice(outputStart, nextStart), now),
+    inputPricePerMillionUsd: currentGeminiPrice(input, now),
+    outputPricePerMillionUsd: currentGeminiPrice(output, now),
   }
 }
 
@@ -135,7 +169,8 @@ export function geminiCandidate(item, price, limits, sourceUrl) {
 export function familyKey(model) {
   if (model.provider === 'OpenAI') return `OpenAI:${model.id.match(/^gpt-[\d.]+-([a-z]+)/)?.[1] ?? model.id}`
   if (model.provider === 'Anthropic') return `Anthropic:${model.id.match(/^claude-([a-z]+)-/)?.[1] ?? model.id}`
-  return `Gemini:${model.id.match(/^gemini-[\d.]+-(flash-lite|flash|pro)/)?.[1] ?? model.id}`
+  const family = model.id.replace(/^gemini-[\d.]+-/, '')
+  return `Gemini:${family.match(/^(flash-lite|flash|pro)(?:-|$)/)?.[1] ?? family.replace(/-preview(?:-.+)?$/, '')}`
 }
 
 function version(model) {

@@ -20,21 +20,57 @@ describe('official catalog discovery', () => {
   })
 
   it('aligns Anthropic values with the official API ID column after a new model is inserted', () => {
-    const page = 'Compare models Feature Claude Fable 5.1 Claude Opus 5.5 Comparative latency Slower Fast Pricing $10 / input MTok $50 / output MTok $4 / input MTok $20 / output MTok Claude API ID claude-fable-5-1 claude-opus-5-5 Capabilities Context window 1M tokens 1M tokens Max output 128K tokens 128K tokens Reliable knowledge cutoff Using the Models API'
+    const page = `## Latest models
+| Feature | Claude Fable 5.1 | Claude Opus 5.5 | Claude Haiku 5.5 |
+| --- | --- | --- | --- |
+| [Pricing](/docs/pricing) | $10 / input MTok, $50 / output MTok | | From $0.10 / input MTok, From $0.50 / output MTok |
+| Claude API ID | \`claude-fable-5-1\` | \`claude-opus-5-5\` | \`claude-haiku-5-5\` |
+| [Context window](/docs/context) | 1M tokens | 1M tokens | 1M tokens |
+| Max output | 128K tokens | 128K tokens | 128K tokens |
+## All models`
     const entries = discoverAnthropic(page, 'https://platform.claude.com/docs/en/models/overview')
-    expect(entries.map((entry) => [entry.id, entry.record.inputPricePerMillionUsd])).toEqual([
-      ['claude-fable-5-1', 10], ['claude-opus-5-5', 4],
+    expect(entries.map((entry) => [entry.id, entry.record?.inputPricePerMillionUsd])).toEqual([
+      ['claude-fable-5-1', 10], ['claude-opus-5-5', undefined], ['claude-haiku-5-5', 0.1],
     ])
+    expect(entries[1].error).toContain('claude-opus-5-5')
+    expect(entries[2].record).toMatchObject({ outputPricePerMillionUsd: 0.5, outputContextTokens: 128000 })
+    expect(entries[2].record.note).toContain('起价')
   })
 
   it('matches a Gemini endpoint to its detail page and Standard paid price', () => {
-    const index = 'All Gemini 3 models Model Endpoint Gemini 3.8 Flash gemini-3.8-flash Gemini 3.5 Flash-Lite gemini-3.5-flash-lite Gemini 2.5 Flash'
-    expect(discoverGeminiIndex(index).map((entry) => entry.id)).toEqual(['gemini-3.8-flash', 'gemini-3.5-flash-lite'])
-    const detail = 'Model code gemini-3.8-flash Token limits Input token limit 1,048,576 Output token limit 65,536'
-    expect(parseGeminiDetail(detail, 'gemini-3.8-flash')).toEqual({ inputContextTokens: 1048576, outputContextTokens: 65536 })
-    const prices = 'Gemini 3.8 Flash gemini-3.8-flash Standard Paid Tier Input price $0.75 through December 31, 2026. $1.50 starting January 1, 2027. Output price $3.75 through December 31, 2026. $7.50 starting January 1, 2027. Context caching price $0.15 Batch Input price $0.30 Output price $1.50'
-    expect(parseGeminiPrice(prices, 'gemini-3.8-flash', new Date('2026-09-30'))).toEqual({ inputPricePerMillionUsd: 0.75, outputPricePerMillionUsd: 3.75 })
-    expect(parseGeminiPrice(prices, 'gemini-3.8-flash', new Date('2027-01-02'))).toEqual({ inputPricePerMillionUsd: 1.5, outputPricePerMillionUsd: 7.5 })
+    const index = `## All Gemini 4 models {#all-gemini-4-models}
+<table>
+<tr><th>Model</th><th>Endpoint</th></tr>
+<tr><td>[Gemini 4 Carbon](/docs/models/gemini-4-carbon)</td><td>\`gemini-4-carbon\`</td></tr>
+<tr><td>Gemini 4 Neon</td><td>\`gemini-4-neon\`</td></tr>
+<tr><td>Gemini 4 Argon (Deprecated)</td><td>\`gemini-4-argon\`</td></tr>
+<tr><td>Gemini 4 Live (WebSocket only)</td><td>\`gemini-4-live\`</td></tr>
+</table>
+## All Gemini 3 models
+<table><tr><td>Gemini 3.8 Flash</td><td>\`gemini-3.8-flash\`</td></tr></table>`
+    expect(discoverGeminiIndex(index).map((entry) => entry.id)).toEqual(['gemini-4-carbon', 'gemini-4-neon'])
+    const detail = `<table>
+<tr><th>Model code</th><th>\`gemini-4-carbon\`</th></tr>
+<tr><td>Token limits[[*]](/docs/tokens)</td><td>**Context window (unified input and output token limit)**
+1,048,576
+**Max output**
+65,536 (default synchronous) / up to 1,048,576 (with long decode)</td></tr>
+</table>`
+    expect(parseGeminiDetail(detail, 'gemini-4-carbon')).toEqual({ inputContextTokens: 1048576, outputContextTokens: 65536 })
+    expect(() => parseGeminiDetail(detail, 'gemini-4-neon')).toThrow('does not confirm')
+    const prices = `See [Gemini 4 Carbon](/docs/pricing#gemini-4-carbon).
+## Gemini 4 Carbon {#gemini-4-carbon}
+Standard
+
+<table>
+<tr><th>Feature</th><th>Free Tier</th><th>Paid Tier, per 1M tokens in USD</th></tr>
+<tr><td>Input price</td><td>$0</td><td>$0.75 through December 31, 2026. $1.50 starting January 1, 2027.</td></tr>
+<tr><td>Output price (including thinking tokens)</td><td>$0</td><td>$3.75 through December 31, 2026. $7.50 starting January 1, 2027.</td></tr>
+</table>
+Batch
+<table><tr><td>Input price</td><td>$0.30</td></tr></table>`
+    expect(parseGeminiPrice(prices, 'gemini-4-carbon', new Date('2026-09-30'))).toEqual({ inputPricePerMillionUsd: 0.75, outputPricePerMillionUsd: 3.75 })
+    expect(parseGeminiPrice(prices, 'gemini-4-carbon', new Date('2027-01-02'))).toEqual({ inputPricePerMillionUsd: 1.5, outputPricePerMillionUsd: 7.5 })
   })
 })
 
