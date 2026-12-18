@@ -47,8 +47,20 @@ function formatBeijingDate(value: string) {
   }).format(new Date(value))
 }
 
-function providerClass(provider: Provider) {
-  return `provider provider--${provider.toLowerCase()}`
+const apiDocs: Record<Provider, string> = {
+  OpenAI: 'https://developers.openai.com/api/reference/overview',
+  Anthropic: 'https://platform.claude.com/docs/en/api/overview',
+  Gemini: 'https://aistudio.google.com/api-reference',
+}
+
+function ProviderWithDocs({ provider }: { provider: Provider }) {
+  return <span className="provider-with-docs">
+    <span className={`provider provider--${provider.toLowerCase()}`}>{provider}</span>
+    <a className="api-docs" href={apiDocs[provider]} target="_blank" rel="noopener noreferrer"
+      aria-label={`${provider} API文档（在新标签页打开）`}>
+      API文档<ExternalLink size={13} aria-hidden="true" />
+    </a>
+  </span>
 }
 
 export default function App() {
@@ -194,7 +206,7 @@ function PriceComparison({ search, provider, rows, sortKey, sortDirection, onSea
           <thead><tr>{columns.map((column) => <th key={column.key}><button onClick={() => onSort(column.key)}>{column.label}<ArrowUpDown size={14} className={sortKey === column.key ? 'sorted' : ''} /><span className="sr-only">{sortKey === column.key ? (sortDirection === 'asc' ? '升序' : '降序') : ''}</span></button></th>)}</tr></thead>
           <tbody>{rows.map((model) => <tr key={model.id}>
             <td className="model-name">{model.name}<PriceOrigin model={model} /></td>
-            <td><span className={providerClass(model.provider)}>{model.provider}</span></td>
+            <td><ProviderWithDocs provider={model.provider} /></td>
             <td>{formatter.format(model.inputContextTokens)}</td>
             <td>{formatter.format(model.outputContextTokens)}</td>
             <td>{currency.format(model.inputPricePerMillionUsd)}</td>
@@ -228,7 +240,7 @@ function ArchivePage({ search, provider, rows, onSearch, onProvider }: {
       <thead><tr><th>模型名称 / ID</th><th>供应商</th><th>最后核验输入价</th><th>最后核验输出价</th><th>最后核验时间</th><th>归档原因</th><th>来源</th></tr></thead>
       <tbody>{rows.map((model) => <tr key={`${model.provider}:${model.id}`}>
         <td className="model-name">{model.name}<small className="model-id">{model.id}</small></td>
-        <td><span className={providerClass(model.provider)}>{model.provider}</span></td>
+        <td><ProviderWithDocs provider={model.provider} /></td>
         <td>{currency.format(model.inputPricePerMillionUsd)}</td>
         <td>{currency.format(model.outputPricePerMillionUsd)}</td>
         <td>{formatBeijingDate(model.checkedAt)}</td>
@@ -285,7 +297,10 @@ function UsageCalculator({ inputTokens, outputTokens, apiCalls, formError, submi
       <div className="results-title"><div><span className="section-kicker">计算结果</span><h2>各模型总成本</h2></div><p>按总成本由低到高排序</p></div>
       <div className="result-list">{results.map((result, index) => <article className="result-row" key={result.model.id}>
         <div className="rank">{index + 1}</div>
-        <div className="result-model"><div><strong>{result.model.name}</strong><PriceOrigin model={result.model} /></div><span className={providerClass(result.model.provider)}>{result.model.provider}</span></div>
+        <div className="result-model">
+          <div><strong>{result.model.name}</strong><PriceOrigin model={result.model} /></div>
+          <ProviderWithDocs provider={result.model.provider} />
+        </div>
         <div><span>输入成本</span><strong>{currency.format(result.inputCostUsd)}</strong></div>
         <div><span>输出成本</span><strong>{currency.format(result.outputCostUsd)}</strong></div>
         <div className="total"><span>预计总成本</span><strong>{currency.format(result.totalCostUsd)}</strong><em>≈ {cnyCurrency.format(result.totalCostCny)}</em></div>
