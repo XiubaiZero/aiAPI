@@ -47,8 +47,19 @@ describe('official catalog discovery', () => {
 <tr><td>Gemini 4 Live (WebSocket only)</td><td>\`gemini-4-live\`</td></tr>
 </table>
 ## All Gemini 3 models
-<table><tr><td>Gemini 3.8 Flash</td><td>\`gemini-3.8-flash\`</td></tr></table>`
-    expect(discoverGeminiIndex(index).map((entry) => entry.id)).toEqual(['gemini-4-carbon', 'gemini-4-neon'])
+<table><tr><th>Model</th><th>Endpoint</th></tr>
+<tr><td>Gemini 3.8 Flash</td><td>\`gemini-3.8-flash\`</td></tr>
+<tr><td>Gemini 3.5 Flash-Lite</td><td>\`gemini-3.5-flash-lite\`</td></tr>
+<tr><td>Gemini 3.1 Pro</td><td>\`gemini-3.1-pro-preview\`</td></tr>
+<tr><td>Gemini 3.5 Transcribe</td><td>\`gemini-3.5-transcribe\`</td></tr>
+<tr><td>Gemini 4 Carbon</td><td>\`gemini-4-carbon\`</td></tr></table>
+## Unrelated models
+<table><tr><th>Model</th><th>Endpoint</th></tr>
+<tr><td>Gemini 9 Demo</td><td>\`gemini-9-demo\`</td></tr></table>`
+    expect(discoverGeminiIndex(index).map((entry) => entry.id)).toEqual([
+      'gemini-4-carbon', 'gemini-4-neon', 'gemini-3.8-flash',
+      'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview',
+    ])
     const detail = `<table>
 <tr><th>Model code</th><th>\`gemini-4-carbon\`</th></tr>
 <tr><td>Token limits[[*]](/docs/tokens)</td><td>**Context window (unified input and output token limit)**
@@ -99,5 +110,41 @@ describe('catalog reconciliation', () => {
     const second = reconcileProvider(first, 'OpenAI', [{ id: 'gpt-8-astra', record: { ...old, id: 'gpt-8-astra', name: 'GPT-8 Astra' } }], date)
     expect(second.models.some((model) => model.id === old.id)).toBe(false)
     expect(second.archivedModels.find((model) => model.id === old.id)?.archiveReason).toContain('连续两次')
+  })
+})
+
+describe('Gemini archive regression', () => {
+  const model = { ...old, id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', provider: 'Gemini', missingChecks: 0 }
+  const later = '2026-12-19T12:00:00+08:00'
+
+  it('does not count repeated partial reads as evidence of retirement', () => {
+    const catalog = { models: [model], archivedModels: [], pendingModels: [] }
+    const onlyNewFamily = ['gemini-4-carbon', 'gemini-4-neon'].map((id) =>
+      ({ id, record: { ...model, id } }))
+    const first = reconcileProvider(catalog, 'Gemini', onlyNewFamily, date)
+    const second = reconcileProvider(first, 'Gemini', onlyNewFamily, later)
+    expect(second.models.find((row) => row.id === model.id)).toEqual(model)
+    expect(second.archivedModels).toEqual([])
+  })
+
+  it('keeps a listed older model active alongside a newer model in its family', () => {
+    const newer = { ...model, id: 'gemini-5-flash' }
+    const result = reconcileProvider({ models: [model] }, 'Gemini', [
+      { id: model.id, record: model }, { id: newer.id, record: newer },
+    ], later)
+    expect(result.models.map(({ id }) => id)).toEqual([model.id, newer.id])
+    expect(result.archivedModels).toEqual([])
+  })
+
+  it('reactivates a verified false miss without reopening a prior replacement', () => {
+    const disappeared = { ...model, missingChecks: 2, archivedAt: date,
+      archiveReason: '连续两次未出现在官方当前目录' }
+    const replaced = { ...model, id: 'gemini-3.6-flash', archivedAt: date,
+      archiveReason: '被同系列新版取代' }
+    const result = reconcileProvider({ models: [], archivedModels: [disappeared, replaced] }, 'Gemini', [
+      { id: model.id, record: model }, { id: replaced.id, record: { ...model, id: replaced.id } },
+    ], later)
+    expect(result.models).toEqual([{ ...model, firstSeenAt: later, checkedAt: later }])
+    expect(result.archivedModels).toEqual([replaced])
   })
 })

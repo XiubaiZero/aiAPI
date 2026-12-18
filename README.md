@@ -37,7 +37,7 @@ npm run build
 
 `src/data/pricing.json` is the source of truth for UI data. `models` contains the newest verified model in each provider family; `archivedModels` retains older models with their last verified prices and archive dates. `pendingModels` lists newly discovered IDs whose prices or token limits could not be verified. An unchanged official ID with a new display name updates in place. A verified newer ID archives an older version in the same family. An ID missing from the official current catalog is archived only after two successful scans. Archive membership does not imply that the API has stopped accepting that ID.
 
-Only official public OpenAI, Anthropic, and Gemini pages are used. The updater never guesses a new model's price or token limits. Each model has its own `checkedAt`; a failed check keeps the last verified values and does not refresh that timestamp.
+Only official public OpenAI, Anthropic, and Gemini pages are used. The updater never guesses a new model's price or token limits. Each model has its own `checkedAt`; a failed check keeps the last verified values and does not refresh that timestamp. Gemini discovery reads across generation tables. If an active Gemini ID is missing from a scrape, the updater flags it for review and keeps the last verified entry; absence or a newer model is not enough to archive it automatically.
 
 The CNY estimate uses the latest available USD/CNY central parity rate published by the People's Bank of China. It is an estimate only and never replaces the official USD API price.
 

@@ -109,12 +109,16 @@ export function discoverAnthropic(markdown, sourceUrl) {
 }
 
 export function discoverGeminiIndex(markdown) {
-  const section = documentSection(markdown, /^##[ \t]+All Gemini [\d.]+ models\b[^\r\n]*/im)
-  const table = section.match(/<table\b[^>]*>[\s\S]*?<\/table>/i)?.[0] ?? ''
-  const items = htmlRows(table)
+  const sections = markdown.split(/^##[ \t]+/m).slice(1)
+    .filter((section) => /^All Gemini [\d.]+ models\b/i.test(section))
+  const rows = sections.flatMap((section) => [...section.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)]
+    .map(([table]) => htmlRows(table))
+    .filter((table) => table.some(([model, endpoint]) => /^Model$/i.test(model) && /^Endpoint$/i.test(endpoint)))
+    .flat())
+  const items = rows
     .filter(([name, id]) => /^gemini-[\d.]+-[a-z0-9-]+$/.test(id) &&
-      !/\b(?:deprecated|websocket|audio|image|tts)\b/i.test(name) &&
-      !/-(?:live|audio|image|tts|robotics|computer-use)(?:-|$)/i.test(id))
+      !/\b(?:deprecated|websocket|audio|image|tts|transcribe)\b/i.test(name) &&
+      !/-(?:live|audio|image|tts|transcribe|robotics|computer-use)(?:-|$)/i.test(id))
     .map(([name, id]) => ({ id, name: id.endsWith('-preview') && !/\bpreview\b/i.test(name) ? `${name} Preview` : name }))
   const unique = [...new Map(items.map((item) => [item.id, item])).values()]
   if (unique.length < 2) throw new Error('Gemini text model endpoint list is incomplete')
@@ -197,6 +201,9 @@ export function reconcileProvider(catalog, provider, discovered, checkedAt) {
   for (const record of verified) {
     const priorIndex = active.findIndex((item) => item.id === record.id && item.provider === provider)
     const archiveIndex = archived.findIndex((item) => item.id === record.id && item.provider === provider)
+    // Keep intentionally superseded Gemini rows in history. A renewed listing
+    // is enough to repair a missed-discovery archive, not a prior replacement.
+    if (provider === 'Gemini' && priorIndex < 0 && archived[archiveIndex]?.archiveReason === '被同系列新版取代') continue
     const prior = priorIndex >= 0 ? active[priorIndex] : archiveIndex >= 0 ? archived[archiveIndex] : undefined
     const updated = { ...prior, ...record, firstSeenAt: prior?.firstSeenAt ?? checkedAt,
       checkedAt, missingChecks: 0 }
@@ -212,6 +219,12 @@ export function reconcileProvider(catalog, provider, discovered, checkedAt) {
   for (let index = active.length - 1; index >= 0; index -= 1) {
     const model = active[index]
     if (model.provider !== provider) continue
+    // A partial Gemini directory can look valid. Missing or newer rows alone
+    // are not lifecycle evidence; preserve the last officially verified record.
+    if (provider === 'Gemini') {
+      if (seen.has(model.id)) active[index] = { ...model, missingChecks: 0 }
+      continue
+    }
     const winner = winners.get(familyKey(model))
     const superseded = winner && winner.id !== model.id && compareVersion(winner, model) > 0
     const missingChecks = seen.has(model.id) ? 0 : (model.missingChecks ?? 0) + 1

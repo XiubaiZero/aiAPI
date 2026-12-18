@@ -95,7 +95,14 @@ async function main() {
     if (fetched[2].status === 'rejected') throw fetched[2].reason
     if (fetched[3].status === 'rejected') throw fetched[3].reason
     const items = discoverGeminiIndex(fetched[2].value)
-    const candidates = await Promise.all(items.map(async (item) => {
+    const listed = new Set(items.map(({ id }) => id))
+    const missing = catalog.models.filter((model) => model.provider === 'Gemini' && !listed.has(model.id))
+    if (missing.length) issues.push({ provider: 'Gemini',
+      message: `官方目录未核验到已收录模型，保留原数据：${missing.map(({ id }) => id).join('、')}` })
+    const superseded = new Set((catalog.archivedModels ?? [])
+      .filter((model) => model.provider === 'Gemini' && model.archiveReason === '被同系列新版取代')
+      .map(({ id }) => id))
+    const candidates = await Promise.all(items.filter(({ id }) => !superseded.has(id)).map(async (item) => {
       try {
         const detail = await fetchOfficial(item.id, `${sources.geminiModels}/${item.id}.md`)
         const limits = parseGeminiDetail(detail, item.id)
@@ -107,7 +114,7 @@ async function main() {
     verifiedCount += candidates.filter((item) => item.record).length
     const failed = candidates.filter((item) => item.error)
     if (failed.length) issues.push({ provider: 'Gemini', message: `${failed.length} 个模型缺少可核验的数据` })
-    providerStatus.Gemini = { checkedAt: failed.length ? providerStatus.Gemini?.checkedAt ?? null : checkedAt,
+    providerStatus.Gemini = { checkedAt: (failed.length || missing.length) ? providerStatus.Gemini?.checkedAt ?? null : checkedAt,
       lastAttemptAt: checkedAt }
   } catch (error) {
     issues.push({ provider: 'Gemini', message: error.message })
