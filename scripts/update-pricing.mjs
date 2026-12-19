@@ -1,9 +1,11 @@
-/** Refresh each provider independently using only its official public pages. */
-import { readFile, writeFile } from 'node:fs/promises'
+import { fetchLiteLLM } from './sources/litellm.mjs'
+import { syncCatalog } from './sync-catalog.mjs'
+import { selectMode } from './sync-config.mjs'
+import { readFile, writeFile, rename } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import {
   discoverOpenAI, discoverAnthropic, discoverGeminiIndex,
-  parseGeminiDetail, parseGeminiPrice, geminiCandidate, reconcileProvider,
+  parseGeminiDetail, parseGeminiPrice, geminiCandidate,
 } from './catalog-core.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -23,7 +25,7 @@ const sources = {
   pbcList: 'https://www.pbc.gov.cn/zhengcehuobisi/125207/125217/125925/17105-1.html',
 }
 
-async function fetchOfficial(label, url) {
+async function fetchText(label, url) {
   let lastError
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
@@ -32,7 +34,7 @@ async function fetchOfficial(label, url) {
         signal: AbortSignal.timeout(20_000),
       })
       if (!response.ok) throw new Error(`${label} HTTP ${response.status}: ${url}`)
-      return response.text()
+      return await response.text()
     } catch (error) {
       lastError = error
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, [2_000, 5_000][attempt]))
@@ -47,11 +49,11 @@ function plainText(html) {
 }
 
 async function updateRate(previous) {
-  const list = await fetchOfficial('PBC exchange-rate list', sources.pbcList)
+  const list = await fetchText('PBC exchange-rate list', sources.pbcList)
   const link = list.match(/href="([^"]+)"[^>]*>[^<]*人民币汇率中间价公告/)
   if (!link) throw new Error('PBC latest central-parity announcement link not found')
   const url = new URL(link[1], sources.pbcList).toString()
-  const announcement = plainText(await fetchOfficial('PBC exchange-rate announcement', url))
+  const announcement = plainText(await fetchText('PBC exchange-rate announcement', url))
   const value = announcement.match(/1美元对人民币\s*([\d.]+)元/)
   const date = announcement.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
   if (!value || !date || !(Number(value[1]) > 0)) throw new Error('PBC USD/CNY rate or date not found')
@@ -59,78 +61,65 @@ async function updateRate(previous) {
     effectiveDate: `${date[1]}-${date[2].padStart(2, '0')}-${date[3].padStart(2, '0')}` }
 }
 
-async function main() {
-  let catalog = JSON.parse(await readFile(priceFile, 'utf8'))
-  const rate = JSON.parse(await readFile(rateFile, 'utf8'))
-  const fetched = await Promise.allSettled([
-    fetchOfficial('OpenAI models', sources.OpenAI),
-    fetchOfficial('Anthropic models', `${sources.Anthropic}.md`),
-    fetchOfficial('Gemini models', `${sources.geminiModels}.md`),
-    fetchOfficial('Gemini pricing', `${sources.geminiPricing}.md`),
+async function scanGemini(catalog) {
+  const [index, pricing] = await Promise.allSettled([
+    fetchText('Gemini models', sources.geminiModels + '.md'),
+    fetchText('Gemini pricing', sources.geminiPricing + '.md'),
   ])
-  const issues = []
-  const providerStatus = { ...catalog.providerStatus }
-  let verifiedCount = 0
-
-  for (const [provider, index, discover] of [
-    ['OpenAI', 0, (html) => discoverOpenAI(html, sources.OpenAI)],
-    ['Anthropic', 1, (html) => discoverAnthropic(html, sources.Anthropic)],
-  ]) {
+  if (index.status === 'rejected') throw index.reason
+  const items = discoverGeminiIndex(index.value)
+  const superseded = new Set(catalog.archivedModels
+    .filter((m) => m.provider === 'Gemini' && m.archiveReason === '被同系列新版取代')
+    .map((m) => m.id))
+  return Promise.all(items.filter((item) => !superseded.has(item.id)).map(async (item) => {
+    const errors = []
+    let limits, price
     try {
-      if (fetched[index].status === 'rejected') throw fetched[index].reason
-      const candidates = discover(fetched[index].value)
-      catalog = { ...catalog, ...reconcileProvider(catalog, provider, candidates, checkedAt) }
-      verifiedCount += candidates.filter((item) => item.record).length
-      const failed = candidates.filter((item) => item.error)
-      if (failed.length) issues.push({ provider, message: `${failed.length} 个模型缺少可核验的数据` })
-      providerStatus[provider] = { checkedAt: failed.length ? providerStatus[provider]?.checkedAt ?? null : checkedAt,
-        lastAttemptAt: checkedAt }
-    } catch (error) {
-      issues.push({ provider, message: error.message })
-      providerStatus[provider] = { checkedAt: providerStatus[provider]?.checkedAt ?? null, lastAttemptAt: checkedAt }
-    }
-  }
+      const detail = await fetchText(item.id, sources.geminiModels + '/' + item.id + '.md')
+      limits = parseGeminiDetail(detail, item.id)
+    } catch (error) { errors.push(error.message) }
+    try {
+      if (pricing.status === 'rejected') throw pricing.reason
+      price = parseGeminiPrice(pricing.value, item.id, now)
+      if (!errors.length) return { id: item.id, record: geminiCandidate(item, price, limits, sources.geminiPricing) }
+    } catch (error) { errors.push(error.message) }
+    return { ...item, partial: { ...price, ...limits }, error: errors.join(', ') }
+  }))
+}
 
-  try {
-    if (fetched[2].status === 'rejected') throw fetched[2].reason
-    if (fetched[3].status === 'rejected') throw fetched[3].reason
-    const items = discoverGeminiIndex(fetched[2].value)
-    const listed = new Set(items.map(({ id }) => id))
-    const missing = catalog.models.filter((model) => model.provider === 'Gemini' && !listed.has(model.id))
-    if (missing.length) issues.push({ provider: 'Gemini',
-      message: `官方目录未核验到已收录模型，保留原数据：${missing.map(({ id }) => id).join('、')}` })
-    const superseded = new Set((catalog.archivedModels ?? [])
-      .filter((model) => model.provider === 'Gemini' && model.archiveReason === '被同系列新版取代')
-      .map(({ id }) => id))
-    const candidates = await Promise.all(items.filter(({ id }) => !superseded.has(id)).map(async (item) => {
-      try {
-        const detail = await fetchOfficial(item.id, `${sources.geminiModels}/${item.id}.md`)
-        const limits = parseGeminiDetail(detail, item.id)
-        const price = parseGeminiPrice(fetched[3].value, item.id, now)
-        return { id: item.id, record: geminiCandidate(item, price, limits, sources.geminiPricing) }
-      } catch (error) { return { ...item, error: error.message } }
-    }))
-    catalog = { ...catalog, ...reconcileProvider(catalog, 'Gemini', candidates, checkedAt) }
-    verifiedCount += candidates.filter((item) => item.record).length
-    const failed = candidates.filter((item) => item.error)
-    if (failed.length) issues.push({ provider: 'Gemini', message: `${failed.length} 个模型缺少可核验的数据` })
-    providerStatus.Gemini = { checkedAt: (failed.length || missing.length) ? providerStatus.Gemini?.checkedAt ?? null : checkedAt,
-      lastAttemptAt: checkedAt }
-  } catch (error) {
-    issues.push({ provider: 'Gemini', message: error.message })
-    providerStatus.Gemini = { checkedAt: providerStatus.Gemini?.checkedAt ?? null, lastAttemptAt: checkedAt }
-  }
+async function scan(getEntries) {
+  try { return { entries: await getEntries() } }
+  catch (error) { return { error: error.message } }
+}
 
-  let nextRate = null
-  try { nextRate = await updateRate(rate) } catch (error) {
-    issues.push({ provider: 'PBC', message: error.message })
+async function save(path, data) {
+  const temp = path + '.' + process.pid + '.tmp'
+  await writeFile(temp, JSON.stringify(data, null, 2) + '\n')
+  await rename(temp, path)
+}
+
+async function main() {
+  const previous = JSON.parse(await readFile(priceFile, 'utf8'))
+  const rate = JSON.parse(await readFile(rateFile, 'utf8'))
+  const requested = process.env.LITELLM_MODE
+  const scheduled = process.env.GITHUB_EVENT_NAME === 'schedule'
+  const mode = selectMode(requested, previous.sync?.rollout)
+  const [OpenAI, Anthropic, Gemini, lite, nextRate] = await Promise.all([
+    scan(async () => discoverOpenAI(await fetchText('OpenAI models', sources.OpenAI), sources.OpenAI)),
+    scan(async () => discoverAnthropic(await fetchText('Anthropic models', sources.Anthropic + '.md'), sources.Anthropic)),
+    scan(() => scanGemini(previous)),
+    mode === 'off' ? {} : fetchLiteLLM(fetchText).then((source) => ({ source }), (e) => ({ sourceError: e.message })),
+    updateRate(rate).then((value) => ({ value }), (e) => ({ rateError: e.message })),
+  ])
+  const result = syncCatalog(previous, { checkedAt, scans: { OpenAI, Anthropic, Gemini },
+    ...lite, rateError: nextRate.rateError, requested, scheduled })
+  if (process.argv.includes('--dry-run')) {
+    console.log(JSON.stringify(result, null, 2))
+    return
   }
-  catalog = { ...catalog, updatedAt: verifiedCount ? checkedAt : catalog.updatedAt,
-    lastRunAt: checkedAt, providerStatus, issues }
-  await writeFile(priceFile, `${JSON.stringify(catalog, null, 2)}\n`)
-  if (nextRate) await writeFile(rateFile, `${JSON.stringify(nextRate, null, 2)}\n`)
-  console.log(`Verified ${verifiedCount} official model records at ${checkedAt}; ${catalog.models.length} current, ${catalog.archivedModels?.length ?? 0} archived.`)
-  for (const issue of issues) console.warn(`[${issue.provider}] ${issue.message}`)
+  await save(priceFile, result)
+  if (nextRate.value) await save(rateFile, nextRate.value)
+  console.log(mode, checkedAt, result.sync.verified, 'official records verified')
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1 })
