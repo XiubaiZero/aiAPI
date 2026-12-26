@@ -33,17 +33,31 @@ npm test
 npm run build
 ```
 
-## Data policy
+## Pricing and rollback
 
-`src/data/pricing.json` is the source of truth for UI data. `models` contains the newest verified model in each provider family; `archivedModels` retains older models with their last verified prices and archive dates. `pendingModels` lists newly discovered IDs whose prices or token limits could not be verified. An unchanged official ID with a new display name updates in place. A verified newer ID archives an older version in the same family. An ID missing from the official current catalog is archived only after two successful scans. Archive membership does not imply that the API has stopped accepting that ID.
+The daily job reads the official catalogs, Gemini detail pages, the PBoC rate and the public [LiteLLM cost map](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json). No proxy, API credentials or new runtime dependencies are required. Preview a run without changing files with `npm run update-prices -- --dry-run`.
 
-Only official public OpenAI, Anthropic, and Gemini pages are used. The updater never guesses a new model's price or token limits. Each model has its own `checkedAt`; a failed check keeps the last verified values and does not refresh that timestamp. Gemini discovery reads across generation tables. If an active Gemini ID is missing from a scrape, the updater flags it for review and keeps the last verified entry; absence or a newer model is not enough to archive it automatically.
+Only complete official records can add models, replace older versions or restore archived rows. Incomplete scans and drops above 20% freeze automatic archiving. Gemini never archives a model solely because it disappeared or a newer version was listed. Other providers retain the two-scan rule for reliable disappearances. Check `pendingModels` for incomplete official records and unconfirmed LiteLLM candidates. The latter never influence archival or availability.
 
-The CNY estimate uses the latest available USD/CNY central parity rate published by the People's Bank of China. It is an estimate only and never replaces the official USD API price.
+The sync resolves each active model by provider and native ID. The adapter strips only the matching provider prefix. Reviewed aliases can be added to `scripts/sync-config.mjs`. Conflicting duplicates are quarantined. Only base text input/output rates for direct openai, anthropic and gemini channels qualify. Each USD/token price is multiplied by one million. Limits are compared for diagnostics only. A backup pair must be positive, agree with any parsed official half and stay within 50% of the last complete official rates. No compounding across failures.
 
-## Daily update workflow
+`src/data/pricing.json` contains the display prices, field provenance for partial rows, and the last complete official prices during outages. Legacy rows default to official. `checkedAt` represents full official verification. `fallbackAt` and `sync.fetchedAt` are fetch times, not upstream release dates. `sourceVersion` is the SHA-256 of the downloaded JSON. The next successful official scan clears transient fields. Archive rows always use the last complete official snapshot. Git history retains prior versions.
 
-`.github/workflows/daily-price-update.yml` runs at `0 16 * * *` UTC, the beginning of the next day in China Standard Time. It validates the data, checks each provider independently, commits verified values and any issues, then triggers a Vercel deployment through the Git integration. The final health check turns the Actions run red if an official source or new model remains unverified, even though verified updates from other providers have been committed.
+## Daily job and controls
+
+The workflow runs at 16:00 UTC (00:00 China time). Leave `LITELLM_MODE` unset for automatic rollout. Three passing scheduled observations on distinct Beijing dates enable fallback on the following run. A failed scheduled observation resets the count. Manual runs do not advance it. Each observation requires a successful rate check, complete official scans, and unique matching prices for every active model. Limit differences, conflicts unrelated to active models and LiteLLM-only candidates remain visible without blocking promotion.
+
+Set the repository Actions variable `LITELLM_MODE` or the local environment variable to pin a mode. An explicit mode resets automatic progress.
+
+| Value | Behavior |
+| --- | --- |
+| `off` | Skip LiteLLM and restore official prices on the next sync. |
+| `observe` | Compare sources without using backup prices or advancing promotion. |
+| `fallback` | Use validated backup rates for missing official prices, then historical official rates. |
+
+To roll back, set `off` and run the daily workflow or wait for its next scheduled execution. The calculator reads the published catalog and needs no separate switch.
+
+Validation rejects corrupt or duplicate records before writing. Tests and the production build must pass before the data commit. The final health check writes the Actions summary, including coverage, differences, pending IDs and fallback reasons. Outages warn while valid rows remain available. A provider with no full active-catalog verification for 72 hours fails the health check after safe updates are committed. PBoC errors retain the previous exchange rate.
 
 ## Known limitations
 

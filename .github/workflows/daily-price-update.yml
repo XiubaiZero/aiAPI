@@ -1,4 +1,4 @@
-name: Daily official price update
+name: Daily API price update
 
 on:
   workflow_dispatch:
@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   update-prices:
+    env:
+      LITELLM_MODE: ${{ vars.LITELLM_MODE }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,12 +24,12 @@ jobs:
       - run: npm test
       - run: npm run update-prices
       - run: npm run build
-      - name: Commit verified official data
+      - name: Commit validated catalog and sync report
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/data/pricing.json src/data/exchange-rate.json
-          git diff --cached --quiet || git commit -m "chore(data): verify official API prices"
+          git diff --cached --quiet || git commit -m "chore(data): sync API prices and provenance"
           git push
-      - name: Report unverified sources and models
+      - name: Report coverage, discrepancies and stale sources
         run: npm run check-update-health
