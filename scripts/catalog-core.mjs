@@ -18,7 +18,7 @@ function valid(candidate) {
 
 function candidate(id, name, provider, sourceUrl, note, values) {
   const record = { id, name, provider, sourceUrl, note, ...values }
-  if (!valid(record)) throw new Error(`Incomplete official price or token limits for ${id}`)
+  if (!valid(record)) throw Object.assign(new Error(`Incomplete official price or token limits for ${id}`), { partial: values })
   return record
 }
 
@@ -47,7 +47,7 @@ export function discoverOpenAI(html, sourceUrl) {
           inputContextTokens: tokens(context?.[1] ?? 'NaN', context?.[2]),
           outputContextTokens: tokens(max?.[1] ?? 'NaN', max?.[2]),
         }) }
-    } catch (error) { return { id, name, error: error.message } }
+    } catch (error) { return { id, name, error: error.message, partial: error.partial } }
   })
 }
 
@@ -87,24 +87,23 @@ export function discoverAnthropic(markdown, sourceUrl) {
   const contexts = rows.get('Context window') ?? []
   const outputs = rows.get('Max output') ?? []
   // A missing column must not move another model's price or limit into this one.
-  const aligned = [prices, contexts, outputs].every((row) => row.length === ids.length)
+  const cell = (row, index) => row.length === ids.length ? row[index] : undefined
   return ids.map((id, index) => {
     const name = names[index]
-    const price = prices[index] ?? ''
+    const price = cell(prices, index) ?? ''
     const input = price.match(/\$([\d.]+)\s*\/\s*input\s*MTok/i)?.[1]
     const output = price.match(/\$([\d.]+)\s*\/\s*output\s*MTok/i)?.[1]
     const note = /\bFrom\s*\$/i.test(price)
       ? '官方标准文本 token 起价，长上下文和缓存另计。'
       : '标准文本 token 定价；Prompt Cache 读写另计。'
     try {
-      if (!aligned) throw new Error('Anthropic pricing or limits table columns are incomplete')
       return { id, record: candidate(id, name, 'Anthropic', sourceUrl, note, {
         inputPricePerMillionUsd: Number(input),
         outputPricePerMillionUsd: Number(output),
-        inputContextTokens: tokenCount(contexts[index]),
-        outputContextTokens: tokenCount(outputs[index]),
+        inputContextTokens: tokenCount(cell(contexts, index)),
+        outputContextTokens: tokenCount(cell(outputs, index)),
       }) }
-    } catch (error) { return { id, name, error: error.message } }
+    } catch (error) { return { id, name, error: error.message, partial: error.partial } }
   })
 }
 
@@ -154,12 +153,12 @@ export function parseGeminiPrice(markdown, id, now) {
   const paid = rows[0]?.findIndex((label) => /^Paid Tier\b/i.test(label)) ?? -1
   const input = rows.find(([label]) => /^Input price\b/i.test(label))?.[paid]
   const output = rows.find(([label]) => /^Output price\b/i.test(label))?.[paid]
-  if (!(paid > 0 && input && output)) {
+  if (!(paid > 0 && (input || output))) {
     throw new Error(`Gemini Standard pricing rows changed for ${id}`)
   }
   return {
-    inputPricePerMillionUsd: currentGeminiPrice(input, now),
-    outputPricePerMillionUsd: currentGeminiPrice(output, now),
+    inputPricePerMillionUsd: currentGeminiPrice(input ?? '', now),
+    outputPricePerMillionUsd: currentGeminiPrice(output ?? '', now),
   }
 }
 
@@ -184,7 +183,7 @@ function version(model) {
   return (match?.slice(1) ?? []).flatMap((part) => part.split('.').map(Number))
 }
 
-function compareVersion(a, b) {
+export function compareVersion(a, b) {
   const left = version(a); const right = version(b)
   for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
     if ((left[i] ?? 0) !== (right[i] ?? 0)) return (left[i] ?? 0) - (right[i] ?? 0)
@@ -192,7 +191,7 @@ function compareVersion(a, b) {
   return Number(!a.id.endsWith('-preview')) - Number(!b.id.endsWith('-preview'))
 }
 
-export function reconcileProvider(catalog, provider, discovered, checkedAt) {
+export function reconcileProvider(catalog, provider, discovered, checkedAt, { freeze = false } = {}) {
   const active = [...catalog.models]
   const archived = [...(catalog.archivedModels ?? [])]
   const seen = new Set(discovered.map(({ id }) => id))
@@ -221,7 +220,7 @@ export function reconcileProvider(catalog, provider, discovered, checkedAt) {
     if (model.provider !== provider) continue
     // A partial Gemini directory can look valid. Missing or newer rows alone
     // are not lifecycle evidence; preserve the last officially verified record.
-    if (provider === 'Gemini') {
+    if (provider === 'Gemini' || freeze) {
       if (seen.has(model.id)) active[index] = { ...model, missingChecks: 0 }
       continue
     }

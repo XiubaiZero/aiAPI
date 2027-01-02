@@ -19,7 +19,21 @@ const cnyCurrency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency
 const dataIsStale = (['OpenAI', 'Anthropic', 'Gemini'] as Provider[]).some((provider) => {
   const checkedAt = catalogData.providerStatus?.[provider]?.checkedAt
   return !checkedAt || Date.now() - Date.parse(checkedAt) > 48 * 60 * 60 * 1000
-}) || catalogData.issues.length > 0
+}) || catalogData.issues.some((issue) => providers.some((provider) => provider === issue.provider)) ||
+  models.some((model) => !!model.fallbackReason)
+
+const priceLabels = { official: '官方', litellm: 'LiteLLM 备用', history: '历史' }
+
+function PriceOrigin({ model }: { model: ModelPrice }) {
+  const fields = model.fieldSources
+  const source = model.priceSource ?? 'official'
+  const mixed = fields && fields.inputPricePerMillionUsd !== fields.outputPricePerMillionUsd
+  const label = mixed
+    ? '输入 ' + priceLabels[fields.inputPricePerMillionUsd] + ' · 输出 ' + priceLabels[fields.outputPricePerMillionUsd]
+    : source === 'official' ? (model.syncStatus === 'review' ? '官方价格 · 上限待核验' : '官方已核验')
+      : priceLabels[source] + '价格'
+  return <small className={'price-origin origin-' + (model.syncStatus ?? 'verified')} title={model.fallbackReason}>{label}</small>
+}
 
 function getPageFromPath(): Page {
   if (window.location.pathname === '/calculator') return 'calculator'
@@ -146,8 +160,8 @@ export default function App() {
       </section>
 
       <footer className="shell footer">
-        <div><strong>最近核验：</strong>{formatBeijingDate(catalog.updatedAt)}（北京时间）</div>
-        {dataIsStale && <div>部分来源未完成核验，请查看模型对应的核验时间与官方链接。</div>}
+        <div><strong>最近一次官方核验：</strong>{formatBeijingDate(catalog.updatedAt)}（北京时间）</div>
+        {dataIsStale && <div>部分数据待核验，请查看模型的价格来源与官方核验时间。</div>}
         <div>仅用于标准文本 token 成本估算，不构成报价。</div>
       </footer>
     </main>
@@ -179,7 +193,7 @@ function PriceComparison({ search, provider, rows, sortKey, sortDirection, onSea
         <table>
           <thead><tr>{columns.map((column) => <th key={column.key}><button onClick={() => onSort(column.key)}>{column.label}<ArrowUpDown size={14} className={sortKey === column.key ? 'sorted' : ''} /><span className="sr-only">{sortKey === column.key ? (sortDirection === 'asc' ? '升序' : '降序') : ''}</span></button></th>)}</tr></thead>
           <tbody>{rows.map((model) => <tr key={model.id}>
-            <td className="model-name">{model.name}</td>
+            <td className="model-name">{model.name}<PriceOrigin model={model} /></td>
             <td><span className={providerClass(model.provider)}>{model.provider}</span></td>
             <td>{formatter.format(model.inputContextTokens)}</td>
             <td>{formatter.format(model.outputContextTokens)}</td>
@@ -252,7 +266,7 @@ function UsageCalculator({ inputTokens, outputTokens, apiCalls, formError, submi
       <div>
         <span className="section-kicker">如何计算</span>
         <h3 id="formula-title">成本公式与示例</h3>
-        <p>“输入 token 数量”和“输出 token 数量”均表示<strong>单次 API 调用的平均 token 数</strong>；系统会先乘以 API 调用次数，再按对应模型每 100 万 tokens 的官方单价计算。</p>
+        <p>“输入 token 数量”和“输出 token 数量”均表示<strong>单次 API 调用的平均 token 数</strong>；系统会先乘以 API 调用次数，再按对应模型每 100 万 tokens 的表列单价计算。</p>
       </div>
       <div className="formula-grid">
         <div className="formula-item"><span>输入成本</span><code>输入 tokens × 调用次数 ÷ 1,000,000 × 输入单价</code></div>
@@ -260,7 +274,7 @@ function UsageCalculator({ inputTokens, outputTokens, apiCalls, formError, submi
         <div className="formula-item"><span>总成本</span><code>输入成本 + 输出成本</code></div>
       </div>
       {exampleModel && example && <div className="formula-example">
-        <strong>示例：{exampleModel.name}</strong>
+        <strong>示例：{exampleModel.name}</strong><PriceOrigin model={exampleModel} />
         <p>输入 200 tokens、输出 1,000 tokens、调用 100 次；输入单价 {currency.format(exampleModel.inputPricePerMillionUsd)} / 百万 tokens，输出单价 {currency.format(exampleModel.outputPricePerMillionUsd)} / 百万 tokens。</p>
         <p><code>输入：200 × 100 ÷ 1,000,000 × {currency.format(exampleModel.inputPricePerMillionUsd)} = {currency.format(example.inputCostUsd)}</code></p>
         <p><code>输出：1,000 × 100 ÷ 1,000,000 × {currency.format(exampleModel.outputPricePerMillionUsd)} = {currency.format(example.outputCostUsd)}</code></p>
@@ -271,7 +285,7 @@ function UsageCalculator({ inputTokens, outputTokens, apiCalls, formError, submi
       <div className="results-title"><div><span className="section-kicker">计算结果</span><h2>各模型总成本</h2></div><p>按总成本由低到高排序</p></div>
       <div className="result-list">{results.map((result, index) => <article className="result-row" key={result.model.id}>
         <div className="rank">{index + 1}</div>
-        <div className="result-model"><strong>{result.model.name}</strong><span className={providerClass(result.model.provider)}>{result.model.provider}</span></div>
+        <div className="result-model"><div><strong>{result.model.name}</strong><PriceOrigin model={result.model} /></div><span className={providerClass(result.model.provider)}>{result.model.provider}</span></div>
         <div><span>输入成本</span><strong>{currency.format(result.inputCostUsd)}</strong></div>
         <div><span>输出成本</span><strong>{currency.format(result.outputCostUsd)}</strong></div>
         <div className="total"><span>预计总成本</span><strong>{currency.format(result.totalCostUsd)}</strong><em>≈ {cnyCurrency.format(result.totalCostCny)}</em></div>
@@ -289,7 +303,9 @@ function NumberInput({ label, value, hint, onChange }: { label: string; value: s
 function SourcePanel() {
   return <details className="source-panel">
     <summary><Info size={17} />数据来源与查询日期</summary>
-    <p>价格仅来自供应商官方页面；表格显示标准文本 token 单价。</p>
-    <div className="source-grid">{models.map((model) => <a key={model.id} href={model.sourceUrl} target="_blank" rel="noreferrer"><div><strong>{model.name}</strong><span>{formatBeijingDate(model.checkedAt)}</span></div><ExternalLink size={16} /></a>)}</div>
+    <p>标准文本价格优先采用官方数据。备用价来自 LiteLLM，历史价沿用上次有效的官方价格。时间均为北京时间。</p>
+    {catalogData.sync?.fetchedAt && <p><a href="https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json" target="_blank" rel="noreferrer">LiteLLM 数据库</a> · 获取于 {formatBeijingDate(catalogData.sync.fetchedAt)}</p>}
+    <div className="source-grid">{models.map((model) => <a key={model.id} href={model.sourceUrl} target="_blank" rel="noreferrer"><div><strong>{model.name}</strong><PriceOrigin model={model} /><span>官方完整核验 {formatBeijingDate(model.checkedAt)}</span>
+      {model.fallbackAt && <span>备用价获取 {formatBeijingDate(model.fallbackAt)}</span>}</div><ExternalLink size={16} /></a>)}</div>
   </details>
 }
